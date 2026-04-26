@@ -306,17 +306,16 @@ class ImageToPDFViewModel: ObservableObject {
                 
                 pdfContext.beginPDFPage(emptyDict)
                 
+                pdfContext.saveGState()
+                
                 pdfContext.setFillColor(gray: 1.0, alpha: 1.0)
                 pdfContext.fill(mediaBox)
                 
                 if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-                    pdfContext.saveGState()
-                    pdfContext.translateBy(x: imageRect.minX, y: imageRect.maxY)
-                    pdfContext.scaleBy(x: 1, y: -1)
-                    let drawRect = CGRect(origin: .zero, size: imageRect.size)
-                    pdfContext.draw(cgImage, in: drawRect)
-                    pdfContext.restoreGState()
+                    pdfContext.draw(cgImage, in: imageRect)
                 }
+                
+                pdfContext.restoreGState()
                 
                 pdfContext.endPDFPage()
             }
