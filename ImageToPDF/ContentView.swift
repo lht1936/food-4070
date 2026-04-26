@@ -273,37 +273,66 @@ class ImageToPDFViewModel: ObservableObject {
     func generatePDF() -> Bool {
         guard !images.isEmpty else { return false }
         
-        let pdfData = NSMutableData()
-        let pageSize = NSSize(width: 612, height: 792) // US Letter size: 8.5 x 11 inches
+        let pageSize = CGSize(width: 612, height: 792)
         
-        UIGraphicsBeginPDFContextToData(pdfData, .zero, nil)
+        let tempDir = NSTemporaryDirectory()
+        let tempPDFPath = (tempDir as NSString).appendingPathComponent("temp_\(UUID().uuidString).pdf")
+        let tempPDFURL = URL(fileURLWithPath: tempPDFPath)
+        
+        var mediaBox = CGRect(origin: .zero, size: pageSize)
+        let emptyDict = [:] as CFDictionary
+        
+        guard let consumer = CGDataConsumer(url: tempPDFURL as CFURL) else {
+            return false
+        }
+        
+        guard let pdfContext = CGContext(
+            consumer: consumer,
+            mediaBox: &mediaBox,
+            emptyDict
+        ) else {
+            return false
+        }
         
         for imageItem in images {
             autoreleasepool {
                 let image = imageItem.image
                 
-                let pdfPageRect = CGRect(origin: .zero, size: pageSize)
-                UIGraphicsBeginPDFPageWithInfo(pdfPageRect, nil)
-                
-                guard let context = UIGraphicsGetCurrentContext() else { return }
-                
-                context.setFillColor(NSColor.white.cgColor)
-                context.fill(pdfPageRect)
-                
                 let imageRect = calculateImageRect(
                     imageSize: image.size,
-                    pageSize: pageSize,
+                    pageSize: NSSize(width: pageSize.width, height: pageSize.height),
                     padding: 40
                 )
                 
-                image.draw(in: imageRect)
+                pdfContext.beginPDFPage(emptyDict)
+                
+                pdfContext.setFillColor(gray: 1.0, alpha: 1.0)
+                pdfContext.fill(mediaBox)
+                
+                if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    pdfContext.saveGState()
+                    pdfContext.translateBy(x: imageRect.minX, y: imageRect.maxY)
+                    pdfContext.scaleBy(x: 1, y: -1)
+                    let drawRect = CGRect(origin: .zero, size: imageRect.size)
+                    pdfContext.draw(cgImage, in: drawRect)
+                    pdfContext.restoreGState()
+                }
+                
+                pdfContext.endPDFPage()
             }
         }
         
-        UIGraphicsEndPDFContext()
+        pdfContext.closePDF()
         
-        pdfDocument = PDFDocumentFile(data: pdfData as Data)
-        return true
+        do {
+            let data = try Data(contentsOf: tempPDFURL)
+            pdfDocument = PDFDocumentFile(data: data)
+            try FileManager.default.removeItem(at: tempPDFURL)
+            return true
+        } catch {
+            print("Error reading PDF data: \(error)")
+            return false
+        }
     }
     
     private func calculateImageRect(
